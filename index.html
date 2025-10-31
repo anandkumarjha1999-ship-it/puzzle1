@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>🧩 Puzzle Reveal — "Meri Rasmalai" Proposal</title>
+<style>
+  :root{--bg:#f2f5f9;--card:#ffffff;--accent:#ff6b6b}
+  html,body{height:100%}
+  body{
+    margin:0;
+    height:100%;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    background:linear-gradient(180deg,#f7fbff 0%,var(--bg) 100%);
+    font-family:Inter,system-ui,Segoe UI,Roboto,Arial,sans-serif;
+    color:#202124;
+  }
+  .wrap{
+    width:420px;
+    max-width:95vw;
+    background:var(--card);
+    box-shadow:0 10px 30px rgba(18,38,63,0.08);
+    border-radius:14px;
+    padding:18px;
+    text-align:center;
+  }
+  h1{font-size:18px;margin:4px 0 12px}
+  #canvas-wrap{display:flex;justify-content:center;align-items:center}
+  canvas{
+    border-radius:8px;
+    box-shadow:0 6px 18px rgba(20,30,50,0.06);
+    touch-action:none;
+    -webkit-user-select:none;
+    user-select:none;
+  }
+  .controls{
+    display:flex;
+    gap:10px;
+    justify-content:center;
+    margin-top:12px;
+  }
+  button{
+    appearance:none;
+    border:0;
+    padding:8px 14px;
+    border-radius:8px;
+    font-size:14px;
+    cursor:pointer;
+  }
+  .btn-primary{background:var(--accent); color:white}
+  .btn-ghost{background:transparent; color:#334155; border:1px solid #e6e9ef}
+  .note{font-size:12px;color:#556; margin-top:10px}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>🧩 Puzzle Reveal — "Meri Rasmalai?"</h1>
+    <div id="canvas-wrap">
+      <canvas id="puzzle" width="320" height="320"></canvas>
+    </div>
+    <div class="controls">
+      <button id="shuffle-btn" class="btn-ghost">Shuffle</button>
+      <button id="solve-btn" class="btn-primary">Solve Puzzle</button>
+    </div>
+    <div class="note">Click any two tiles to swap them. Or press <strong>Solve Puzzle</strong> to show the full image.</div>
+  </div>
+
+<script>
+/* ---------------------------
+   Image source (embedded)
+   ---------------------------
+   The image is embedded as a data: URL so no external hosting is needed.
+   If you prefer an external link, replace imgSrc with that URL.
+*/
+const imgSrc = "https://i.postimg.cc/7PgBThzn/resized-320x320.png";
+// (Note: the actual long base64 string is present in the file — truncated here for readability)
+
+/* ---------------------------
+   Puzzle settings & state
+   --------------------------- */
+const GRID = 4;                 // 4x4 puzzle
+const canvas = document.getElementById("puzzle");
+const ctx = canvas.getContext("2d");
+const SIZE = canvas.width;      // 320
+const TILE = SIZE / GRID;       // tile pixel size
+let positions = [];             // positions array: which source tile is at each target index
+let image = new Image();
+image.crossOrigin = "anonymous";
+image.src = imgSrc;
+
+let selectedIndex = null;
+let isAnimating = false;
+
+function initPositions() {
+  positions = [];
+  for (let i = 0; i < GRID*GRID; i++) positions.push(i);
+}
+
+function shuffleArray(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+}
+
+/* Draw the puzzle according to positions[] */
+function drawPuzzle() {
+  ctx.clearRect(0,0,SIZE,SIZE);
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0,0,SIZE,SIZE);
+  positions.forEach((p, index) => {
+    const dx = (index % GRID) * TILE;
+    const dy = Math.floor(index / GRID) * TILE;
+    const sx = (p % GRID) * TILE;
+    const sy = Math.floor(p / GRID) * TILE;
+    ctx.drawImage(image, sx, sy, TILE, TILE, dx, dy, TILE, TILE);
+    // draw border
+    ctx.strokeStyle = "rgba(0,0,0,0.06)";
+    ctx.strokeRect(dx+0.5, dy+0.5, TILE-1, TILE-1);
+  });
+  if (selectedIndex !== null) {
+    const sx = (selectedIndex % GRID) * TILE;
+    const sy = Math.floor(selectedIndex / GRID) * TILE;
+    // highlight selected tile
+    ctx.strokeStyle = "rgba(255,107,107,0.95)";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(sx+6, sy+6, TILE-12, TILE-12);
+    ctx.lineWidth = 1;
+  }
+}
+
+/* Swap two tile positions by their canvas indices */
+function swapTiles(i, j) {
+  [positions[i], positions[j]] = [positions[j], positions[i]];
+}
+
+/* Check if puzzle solved */
+function isSolved() {
+  for (let i = 0; i < positions.length; i++) if (positions[i] !== i) return false;
+  return true;
+}
+
+/* Convert mouse/touch coords to tile index */
+function coordsToIndex(x, y) {
+  const rect = canvas.getBoundingClientRect();
+  const cx = x - rect.left;
+  const cy = y - rect.top;
+  if (cx < 0 || cy < 0 || cx > rect.width || cy > rect.height) return -1;
+  // scale coordinates to canvas coordinate space
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const rx = Math.floor((cx * scaleX) / TILE);
+  const ry = Math.floor((cy * scaleY) / TILE);
+  return ry * GRID + rx;
+}
+
+/* Click handling: select then swap */
+canvas.addEventListener("pointerdown", (ev) => {
+  if (isAnimating) return;
+  const idx = coordsToIndex(ev.clientX, ev.clientY);
+  if (idx < 0) return;
+  if (selectedIndex === null) {
+    selectedIndex = idx;
+    drawPuzzle();
+    return;
+  }
+  if (selectedIndex === idx) {
+    selectedIndex = null;
+    drawPuzzle();
+    return;
+  }
+  swapTiles(selectedIndex, idx);
+  selectedIndex = null;
+  drawPuzzle();
+  if (isSolved()) {
+    setTimeout(() => alert("🎉 Solved! The boy asks: WOULD YOU LIKE TO GO ON A DATE WITH ME, MERI RASMALAI?"), 150);
+  }
+});
+
+/* Shuffle button */
+document.getElementById("shuffle-btn").addEventListener("click", () => {
+  if (isAnimating) return;
+  initPositions();
+  // perform Fisher-Yates shuffle but ensure not solved
+  do {
+    shuffleArray(positions);
+  } while (isSolved());
+  drawPuzzle();
+});
+
+/* Solve button: animate placing tiles into correct places */
+document.getElementById("solve-btn").addEventListener("click", () => {
+  if (isAnimating) return;
+  isAnimating = true;
+  // simple animation: step-by-step set positions[i]=i
+  let step = 0;
+  const interval = setInterval(() => {
+    if (step >= positions.length) {
+      clearInterval(interval);
+      isAnimating = false;
+      drawPuzzle();
+      return;
+    }
+    positions[step] = step;
+    drawPuzzle();
+    step++;
+  }, 80);
+});
+
+/* When image loads, initialize */
+image.onload = () => {
+  initPositions();
+  // initial shuffle
+  shuffleArray(positions);
+  if (isSolved()) shuffleArray(positions);
+  drawPuzzle();
+};
+
+/* Safety: fallback if image fails */
+image.onerror = () => {
+  ctx.fillStyle = "#f8d7da";
+  ctx.fillRect(0,0,SIZE,SIZE);
+  ctx.fillStyle = "#842029";
+  ctx.font = "14px Arial";
+  ctx.fillText("Image failed to load.", 12, 24);
+};
+
+</script>
+</body>
+</html>
